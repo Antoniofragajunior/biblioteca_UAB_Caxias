@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Livros | Biblioteca UAB</title>
+    <style>
+        * { margin:0; padding:0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f7fc; color: #1e2a3a; }
+        .container { max-width: 1280px; margin: 0 auto; padding: 24px 20px; }
+        .main-header { background: linear-gradient(135deg, #1e3c72 0%, #2b4c7c 100%); color: white; padding: 20px 0; margin-bottom: 32px; border-radius: 0 0 20px 20px; }
+        .header-content { max-width: 1280px; margin: 0 auto; padding: 0 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+        .logo h1 { font-size: 1.6rem; }
+        .logo p { font-size: 0.85rem; opacity: 0.8; }
+        .nav-links { display: flex; gap: 12px; flex-wrap: wrap; }
+        .nav-links a { color: white; text-decoration: none; padding: 8px 18px; border-radius: 40px; background: rgba(255,255,255,0.15); transition: 0.2s; font-weight: 500; }
+        .nav-links a.active { background: #f39c12; color: #1e2a3a; }
+        .nav-links a:hover:not(.active) { background: rgba(255,255,255,0.3); }
+        .card { background: white; border-radius: 20px; padding: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 24px; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap: 16px; align-items: end; }
+        .form-group { display: flex; flex-direction: column; gap: 6px; }
+        label { font-weight: 600; font-size: 0.85rem; }
+        input, select { padding: 10px 12px; border: 1px solid #ccc; border-radius: 12px; font-size: 0.9rem; }
+        button.primary { background: #3498db; color: white; border: none; padding: 10px 20px; border-radius: 40px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        button.primary:hover { background: #2980b9; }
+        .search-box { margin-bottom: 20px; }
+        .search-box input { width: 100%; max-width: 400px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+        th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #ecf0f1; }
+        th { background: #f8fafc; }
+        .loading, .error-msg { text-align: center; padding: 40px; }
+        .message { position: fixed; top: 20px; right: 20px; z-index: 1000; padding: 12px 20px; border-radius: 40px; background: #2ecc71; color: white; animation: fadeOut 3s forwards; }
+        .message.error { background: #e74c3c; }
+        @keyframes fadeOut { 0% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; display: none; } }
+        @media (max-width: 768px) { .header-content { flex-direction: column; gap: 15px; text-align: center; } th, td { font-size: 0.85rem; } }
+    </style>
+</head>
+<body>
+    <header class="main-header">
+        <div class="header-content">
+            <div class="logo"><h1>📚 Sistema Biblioteca</h1><p>Polo UAB - Caxias/MA</p></div>
+            <div class="nav-links"><a href="dashboard.html">Dashboard</a>
+                <a href="livros.html" class="active">Livros</a>
+                <a href="alunos.html">Alunos</a>
+                <a href="emprestimos.html">Empréstimos</a>
+                <a href="#" id="logoutBtn" style="background:#e74c3c;">Sair</a></div>
+        </div>
+    </header>
+    <div class="container">
+        <div class="card">
+            <h2>📖 Acervo Bibliográfico</h2>
+            <div class="search-box"><input type="text" id="searchInput" placeholder="Pesquisar por título, autor ou código..."></div>
+            <button class="primary" id="showFormBtn">+ Cadastrar Novo Livro</button>
+            <div id="bookForm" style="display: none; margin-top: 20px;">
+                <h3>Cadastrar Livro</h3>
+                <form id="formLivro">
+                    <div class="form-grid">
+                        <div class="form-group"><label>Título*</label><input type="text" id="titulo" required></div>
+                        <div class="form-group"><label>Autor*</label><input type="text" id="autor" required></div>
+                        <div class="form-group"><label>Editora</label><input type="text" id="editora"></div>
+                        <div class="form-group"><label>Código*</label><input type="text" id="codigo" required></div>
+                        <div class="form-group"><label>Quantidade Total*</label><input type="number" id="quantidade_total" required min="1"></div>
+                        <div class="form-group"><label></label><button type="submit" class="primary">Salvar Livro</button></div>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <div class="card" id="booksTableContainer"><div class="loading">Carregando livros...</div></div>
+    </div>
+    <script>
+        const APP_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyXSQmjBlC_1L4kJlXQZWlU3-6_k5r5A7I3vzNE2nZC858RDq2dHp2Zhq1CzD83IYd2kA/exec';
+        let cachedLivros = [];
+
+        function showMessage(text, isError = false) { 
+            const d = document.createElement('div'); 
+            d.className = `message ${isError ? 'error' : ''}`; 
+            d.innerText = text; 
+            document.body.appendChild(d); 
+            setTimeout(() => d.remove(), 3000); 
+        }
+
+        async function fetchData(action) { 
+            try { 
+                const r = await fetch(`${APP_SCRIPT_URL}?action=${action}`); 
+                if (!r.ok) throw new Error(); 
+                const d = await r.json(); 
+                if(d.error) throw new Error(d.error); 
+                return d; 
+            } catch(e){ 
+                showMessage(`Erro: ${action}`, true); 
+                return []; 
+            } 
+        }
+
+        async function syncLivros() { 
+            cachedLivros = await fetchData('listarLivros'); 
+        }
+
+        async function postData(payload) { 
+            try { 
+                const r = await fetch(APP_SCRIPT_URL, { 
+                    method: 'POST', 
+                    headers: {'Content-Type': 'text/plain;charset=utf-8'}, 
+                    body: JSON.stringify(payload) 
+                }); 
+                const d = await r.json(); 
+                if(!d.success) throw new Error(d.message); 
+                showMessage(d.message); 
+                return d; 
+            } catch(e){ 
+                showMessage(e.message, true); 
+                throw e; 
+            } 
+        }
+
+        function renderBooksTable(filter = '') {
+            const filtered = cachedLivros.filter(l => 
+                l.titulo.toLowerCase().includes(filter) || 
+                l.autor.toLowerCase().includes(filter) || 
+                l.codigo.toLowerCase().includes(filter)
+            );
+            const html = `<h3>Lista de Livros (${filtered.length})</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Título</th>
+                        <th>Autor</th>
+                        <th>Editora</th>
+                        <th>Exemplares</th>
+                        <th>Disponíveis</th>
+                        <th>Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${filtered.map(l => `<tr>
+                        <td>${l.codigo}</td>
+                        <td>${l.titulo}</td>
+                        <td>${l.autor}</td>
+                        <td>${l.editora || '-'}</td>
+                        <td>${l.quantidade_total}</td>
+                        <td>${l.quantidade_disponivel}</td>
+                        <td><button onclick="excluirLivro(${l.id})" style="background:#e74c3c; color:white; border:none; padding:6px 12px; border-radius:8px; cursor:pointer; font-weight:bold;">Excluir</button></td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+            document.getElementById('booksTableContainer').innerHTML = html;
+        }
+
+        window.excluirLivro = async function(id) {
+            if(confirm('Tem certeza que deseja excluir este livro? Esta ação não pode ser desfeita.')) {
+                await postData({ action: 'excluirLivro', id: id });
+                await syncLivros();
+                renderBooksTable(document.getElementById('searchInput').value.toLowerCase());
+            }
+        };
+
+        document.getElementById('showFormBtn').onclick = () => { 
+            const f = document.getElementById('bookForm'); 
+            f.style.display = f.style.display === 'none' ? 'block' : 'none'; 
+        };
+
+        document.getElementById('formLivro').addEventListener('submit', async (e) => { 
+            e.preventDefault(); 
+            await postData({ 
+                action: 'cadastrarLivro', 
+                titulo: document.getElementById('titulo').value, 
+                autor: document.getElementById('autor').value, 
+                editora: document.getElementById('editora').value, 
+                codigo: document.getElementById('codigo').value, 
+                quantidade_total: parseInt(document.getElementById('quantidade_total').value) 
+            }); 
+            await syncLivros(); 
+            renderBooksTable(document.getElementById('searchInput').value.toLowerCase()); 
+            document.getElementById('formLivro').reset(); 
+            document.getElementById('bookForm').style.display = 'none'; 
+        });
+
+        document.getElementById('searchInput').addEventListener('input', (e) => renderBooksTable(e.target.value.toLowerCase()));
+
+        (async () => { 
+            await syncLivros(); 
+            renderBooksTable(''); 
+        })();
+    </script>
+</body>
+</html>
